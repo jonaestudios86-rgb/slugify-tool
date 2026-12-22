@@ -6,15 +6,18 @@ import { Chip } from '../../components/Btn';
 import { RenameModal } from '../../components/RenameModal';
 import { HourTable } from '../../components/forecast/HourTable';
 import {
-  DayPicker, Header, HistoryCard, Metrics, PlanCard, ScoreBlock, ShopsSection, SolunarCard, SpeciesCard, TideCard, WhyScore, ZoneInfo,
+  DayPicker, Header, HistoryCard, Metrics, PlanCard, ScoreBlock, ShopsSection, SolunarCard, SpeciesCard, SpeciesScoreCard, TideCard, WhereCard, WhyScore, WindRegimeCard, ZoneInfo,
 } from '../../components/forecast/Sections';
 import { colors, ui } from '../../components/theme';
 import { fetchConditions, type Conditions } from '../../lib/conditions';
 import { mapsUrl, shareText } from '../../lib/dialog';
 import { buildForecast } from '../../lib/forecast';
+import { dm, weekday } from '../../components/forecast/format';
 import { fetchShops, spotLabel, spotLabels, type Shop } from '../../lib/places';
 import { LEVEL_LABEL } from '../../lib/score';
+import { uid } from '../../lib/storage';
 import { catchesStore, previewStore, selectionStore, spotsStore } from '../../lib/stores';
+import type { Spot } from '../../lib/types';
 
 interface Cached {
   cond: Conditions;
@@ -155,6 +158,26 @@ export default function Forecast() {
             <View style={{ paddingHorizontal: 12 }}>
               {hour && <WhyScore day={day} hour={hour} utcOffsetSec={forecast.utcOffsetSec} />}
               <ZoneInfo spot={spot} />
+              <SpeciesScoreCard day={day} />
+              <WindRegimeCard spot={spot} day={day} />
+              <WhereCard
+                key={spot.id}
+                cond={data.cond}
+                spot={spot}
+                spots={(isPreview ? [...spots, spot] : spots).map((s) => ({ ...s, name: labels[s.id] ?? s.name }))}
+                dayIndex={dayIdx}
+                dayLabel={weekday(day.date, dayIdx).toLowerCase() + ' ' + dm(day.date)}
+                onOpenSpot={(id) => setSelected(id)}
+                onSavePlace={(c) => {
+                  const ns: Spot = {
+                    id: uid(), name: c.name, lat: c.lat, lon: c.lon, seabed: c.seabed, species: c.species, techniques: [],
+                    notes: `${c.kindLabel} importada de OpenStreetMap${c.surface ? ` (suelo: ${c.surface})` : ''}. Revisa fondo y accesos.`,
+                    favorite: false, orientation: c.orientation,
+                  };
+                  setSpots((p) => [...p, ns]);
+                  setSelected(ns.id);
+                }}
+              />
               <PlanCard day={day} />
               <ShopsSection
                 shops={shops?.id === spot.id ? shops.list : null}

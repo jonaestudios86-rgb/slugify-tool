@@ -1,10 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { hm } from '../../lib/conditions';
 import { factorDetails } from '../../lib/factorDetail';
 import type { DayForecast, Forecast, HourDetail } from '../../lib/forecast';
 import { compass, ORIENTATIONS } from '../../lib/geo';
-import { castDistance, candidateSpecies } from '../../lib/plan';
+import { castDistance, candidateSpecies, SPECIES } from '../../lib/plan';
+import { fetchNearbyPlaces } from '../../lib/places';
+import { candidateFromPlace, candidateFromSpot, rankPlaces, type Candidate } from '../../lib/recommend';
+import { bestRegime, currentText, dayCurrent, dayWind, exposureOf, EXPOSURE_TEXT, REGIME_LABEL } from '../../lib/regime';
+import type { Conditions } from '../../lib/conditions';
+import { distanceKm } from '../../lib/places';
 import { spotLabel, type Shop } from '../../lib/places';
 import { explainScore, factorColor, LEVEL_COLOR, LEVEL_LABEL, scoreLevel, type Factors } from '../../lib/score';
 import { catchStats } from '../../lib/stats';
@@ -290,6 +295,135 @@ export function SolunarCard({ day, utcOffsetSec, nowKey }: { day: DayForecast; u
         </>
       )}
     </Card>
+  );
+}
+
+export function SpeciesScoreCard({ day }: { day: DayForecast }) {
+  const anyFav = day.species.some((s) => s.favorite);
+  return (
+    <Accordion title="Nota por especie" defaultOpen>
+      <Text style={[ui.muted, { marginBottom: 6 }]}>
+        Cada nota combina las condiciones del día con lo que le gusta a la especie: temperatura del agua, temporada, hora y oleaje. Se muestra su mejor tramo de 3 horas.
+      </Text>
+      {day.species.map((s, i) => (
+        <View key={s.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+          <View style={[ui.row, { justifyContent: 'space-between' }]}>
+            <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
+              {s.name}{anyFav && s.favorite ? ' ★' : ''}
+            </Text>
+            <Text style={{ color: LEVEL_COLOR[s.level], fontSize: 17, fontWeight: '800' }}>{s.score} · {LEVEL_LABEL[s.level]}</Text>
+          </View>
+          <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, marginVertical: 6, overflow: 'hidden' }}>
+            <View style={{ width: `${s.score}%`, height: 6, backgroundColor: LEVEL_COLOR[s.level] }} />
+          </View>
+          <Text style={ui.muted}>
+            {s.start != null && s.end != null ? `Mejor tramo ${pad(s.start).slice(0, 5)} - ${pad(s.end % 24).slice(0, 5)}. ` : ''}{s.note}
+          </Text>
+        </View>
+      ))}
+      {anyFav && <Text style={[ui.muted, { marginTop: 6 }]}>★ Especies que tienes anotadas en este spot.</Text>}
+    </Accordion>
+  );
+}
+
+export function WindRegimeCard({ spot, day }: { spot: Spot; day: DayForecast }) {
+  const best = bestRegime(spot.orientation);
+  const w = dayWind(day);
+  const exp = exposureOf(w.fromDeg, spot.orientation);
+  const cur = dayCurrent(day);
+  return (
+    <Accordion title="Levante o poniente" defaultOpen>
+      {!best ? (
+        <Text style={ui.muted}>Indica hacia dónde mira la costa de este spot (campo Orientación al editarlo) para saber si rinde mejor con levante o con poniente.</Text>
+      ) : (
+        <>
+          <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>
+            {best.better === 'indiferente' ? 'Aguanta bien levante y poniente' : `Mejor con ${best.better}`}
+          </Text>
+          <Text style={[ui.muted, { marginTop: 4 }]}>{best.text}</Text>
+          <View style={[ui.row, { marginTop: 8, gap: 8 }]}>
+            {(['levante', 'poniente'] as const).map((r) => (
+              <View key={r} style={{ flex: 1, backgroundColor: colors.card, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: best.better === r ? colors.accent : colors.border }}>
+                <Text style={ui.text}>{r === 'levante' ? 'Levante (E)' : 'Poniente (O)'}</Text>
+                <Text style={{ color: factorColor(best[r].score), fontSize: 22, fontWeight: '800' }}>{best[r].score}</Text>
+                <Text style={ui.muted}>{best[r].exposure === 'tierra' ? 'De tierra' : best[r].exposure === 'mar' ? 'De cara al mar' : 'De costado'}</Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+      <Text style={[ui.text, { marginTop: 10 }]}>
+        Este día: {REGIME_LABEL[w.regime]}{w.kmh != null && w.regime !== 'calma' ? ` ${Math.round(w.kmh)} km/h (${compass(w.fromDeg)})` : ''}
+        {exp ? ` · ${EXPOSURE_TEXT[exp]}` : ''}.
+      </Text>
+      <Text style={[ui.text, { marginTop: 4 }]}>
+        {currentText(cur.towardDeg, cur.ms)}{cur.ms != null && cur.regime !== 'calma' ? ` · ${f1(cur.ms, 2)} m/s` : ''}.
+      </Text>
+      <Text style={[ui.muted, { marginTop: 2 }]}>La corriente se nombra por de dónde viene el agua, igual que el viento.</Text>
+    </Accordion>
+  );
+}
+
+type Places = { id: string; list: Candidate[] | null; loading: boolean; error: boolean };
+
+export function WhereCard({ cond, spot, spots, dayIndex, dayLabel, onOpenSpot, onSavePlace }: {
+  cond: Conditions; spot: Spot; spots: Spot[]; dayIndex: number; dayLabel: string;
+  onOpenSpot: (id: string) => void; onSavePlace: (c: Candidate) => void;
+}) {
+  const [speciesId, setSpeciesId] = useState<string | null>(null);
+  const [places, setPlaces] = useState<Places | null>(null);
+  const load = () => {
+    if (places?.id === spot.id && (places.list || places.loading)) return;
+    setPlaces({ id: spot.id, list: null, loading: true, error: false });
+    fetchNearbyPlaces(spot.lat, spot.lon)
+      .then((l) => setPlaces({ id: spot.id, list: l.map(candidateFromPlace), loading: false, error: false }))
+      .catch(() => setPlaces({ id: spot.id, list: null, loading: false, error: true }));
+  };
+  const mine = places?.id === spot.id ? places : null;
+  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ranked = useMemo(() => {
+    const own = spots.filter((s) => s.id === spot.id || distanceKm(spot.lat, spot.lon, s.lat, s.lon) <= 30).map(candidateFromSpot);
+    const osm = (mine?.list ?? []).filter((c) => !own.some((o) => distanceKm(o.lat, o.lon, c.lat, c.lon) < 0.3));
+    return rankPlaces(cond, spot, [...own, ...osm], dayIndex, speciesId).slice(0, 10);
+  }, [cond, spot, spots, dayIndex, speciesId, mine?.list]);
+
+  return (
+    <Accordion title="Dónde ir este día" defaultOpen onOpen={load}>
+      <Text style={[ui.muted, { marginBottom: 8 }]}>
+        Compara tus spots y las playas y espigones de la zona para {dayLabel}. Elige una especie para ordenar según ella.
+      </Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+        <Chip label="Cualquiera" on={speciesId == null} onPress={() => setSpeciesId(null)} />
+        {SPECIES.map((sp) => <Chip key={sp.id} label={sp.name} on={speciesId === sp.id} onPress={() => setSpeciesId(sp.id)} />)}
+      </ScrollView>
+      {!mine && <Btn label="Buscar playas y espigones cerca" onPress={load} ghost />}
+      {mine?.loading && <Text style={ui.muted}>Buscando sitios en un radio de 12 km…</Text>}
+      {mine?.error && <><Text style={{ color: colors.danger, marginBottom: 6 }}>No se pudieron cargar los sitios cercanos (OpenStreetMap).</Text><Btn label="Reintentar" ghost onPress={() => { setPlaces(null); setTimeout(load, 0); }} /></>}
+      {ranked.map((r, i) => (
+        <View key={r.cand.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
+          <View style={[ui.row, { justifyContent: 'space-between' }]}>
+            <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700', flex: 1 }}>{i === 0 ? '🏆 ' : ''}{r.cand.name}</Text>
+            <Text style={{ color: LEVEL_COLOR[r.level], fontSize: 17, fontWeight: '800' }}>{r.score} · {LEVEL_LABEL[r.level]}</Text>
+          </View>
+          <Text style={ui.muted}>
+            {r.cand.kindLabel}{r.distanceKm >= 0.1 ? ` · a ${r.distanceKm.toFixed(r.distanceKm < 10 ? 1 : 0)} km` : ' · estás aquí'}
+            {r.start != null && r.end != null ? ` · mejor ${pad(r.start).slice(0, 5)}-${pad(r.end % 24).slice(0, 5)}` : ''}
+          </Text>
+          <Text style={[ui.muted, { marginTop: 2 }]}>{r.windNote}</Text>
+          {r.regime && <Text style={ui.muted}>{r.regime.better === 'indiferente' ? 'Rinde igual con levante y poniente.' : `Esta costa rinde mejor con ${r.regime.better}.`}</Text>}
+          {!r.regime && <Text style={ui.muted}>Orientación desconocida: no se puede valorar el viento.</Text>}
+          {r.cand.id !== spot.id && (
+            <View style={{ marginTop: 6, alignSelf: 'flex-start' }}>
+              <Btn ghost label={r.cand.source === 'mine' ? 'Ver su predicción' : 'Guardar y ver predicción'} onPress={() => (r.cand.source === 'mine' ? onOpenSpot(r.cand.id) : onSavePlace(r.cand))} />
+            </View>
+          )}
+        </View>
+      ))}
+      <Text style={[ui.muted, { marginTop: 8 }]}>
+        El mar y el tiempo se toman de la previsión de la zona de {spot.name}: entre sitios cercanos cambian la orientación de la costa (oleaje y viento de cara o de tierra), la luz y las especies. Es orientativo.
+      </Text>
+    </Accordion>
   );
 }
 
