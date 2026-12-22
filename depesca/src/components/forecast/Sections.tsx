@@ -7,7 +7,7 @@ import { compass, ORIENTATIONS } from '../../lib/geo';
 import { castDistance, candidateSpecies, SPECIES } from '../../lib/plan';
 import { fetchNearbyPlaces } from '../../lib/places';
 import { candidateFromPlace, candidateFromSpot, rankPlaces, type Candidate } from '../../lib/recommend';
-import { bestRegime, dayWind, exposureOf, EXPOSURE_TEXT, REGIME_LABEL } from '../../lib/regime';
+import { bestRegime, currentText, dayCurrent, dayWind, exposureOf, EXPOSURE_TEXT, REGIME_LABEL } from '../../lib/regime';
 import type { Conditions } from '../../lib/conditions';
 import { distanceKm } from '../../lib/places';
 import type { Shop } from '../../lib/places';
@@ -326,6 +326,7 @@ export function WindRegimeCard({ spot, day }: { spot: Spot; day: DayForecast }) 
   const best = bestRegime(spot.orientation);
   const w = dayWind(day);
   const exp = exposureOf(w.fromDeg, spot.orientation);
+  const cur = dayCurrent(day);
   return (
     <Accordion title="Levante o poniente" defaultOpen>
       {!best ? (
@@ -351,6 +352,10 @@ export function WindRegimeCard({ spot, day }: { spot: Spot; day: DayForecast }) 
         Este día: {REGIME_LABEL[w.regime]}{w.kmh != null && w.regime !== 'calma' ? ` ${Math.round(w.kmh)} km/h (${compass(w.fromDeg)})` : ''}
         {exp ? ` · ${EXPOSURE_TEXT[exp]}` : ''}.
       </Text>
+      <Text style={[ui.text, { marginTop: 4 }]}>
+        {currentText(cur.towardDeg, cur.ms)}{cur.ms != null && cur.regime !== 'calma' ? ` · ${f1(cur.ms, 2)} m/s` : ''}.
+      </Text>
+      <Text style={[ui.muted, { marginTop: 2 }]}>La corriente se nombra por de dónde viene el agua, igual que el viento.</Text>
     </Accordion>
   );
 }

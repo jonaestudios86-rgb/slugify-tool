@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildForecast } from '../forecast';
 import { parseNearby } from '../places';
 import { candidateFromPlace, candidateFromSpot, rankPlaces } from '../recommend';
-import { bestRegime, dayWind, exposureOf, regimeOf } from '../regime';
+import { bestRegime, currentRegime, currentText, dayCurrent, dayWind, exposureOf, regimeOf } from '../regime';
 import type { Conditions } from '../conditions';
 import { localKey } from '../conditions';
 import type { HourPoint, Spot } from '../types';
@@ -47,6 +47,21 @@ describe('levante / poniente', () => {
     const w = dayWind(d);
     expect(w.regime).toBe('levante');
     expect(Math.round(w.kmh ?? 0)).toBe(20);
+  });
+});
+
+describe('corriente', () => {
+  it('names the current by where the water comes from', () => {
+    expect(currentRegime(270, 0.2)).toBe('levante'); // flows west => comes from the east
+    expect(currentRegime(90, 0.2)).toBe('poniente');
+    expect(currentRegime(0, 0.2)).toBe('sur');
+    expect(currentRegime(90, 0.01)).toBe('calma');
+    expect(currentRegime(null)).toBe('calma');
+    expect(currentText(270, 0.2)).toBe('Corriente de levante (va hacia el O)');
+  });
+  it('averages the day current', () => {
+    const d = buildForecast(cond({ currentDirDeg: 270, currentMs: 0.2 }), mk('a', 180), NOW).days[1];
+    expect(dayCurrent(d).regime).toBe('levante');
   });
 });
 

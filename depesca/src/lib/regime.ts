@@ -1,5 +1,5 @@
 import type { DayForecast } from './forecast';
-import { onshoreComponent, ORIENTATIONS, waveExposure } from './geo';
+import { compass, onshoreComponent, ORIENTATIONS, waveExposure } from './geo';
 
 export type Regime = 'levante' | 'poniente' | 'norte' | 'sur' | 'calma';
 /** How the wind meets a stretch of coast: from the land, along it, or from the sea. */
@@ -82,4 +82,47 @@ export function dayWind(day: DayForecast, from = 0, to = 24): DayWind {
   const kmh = sum / n;
   const fromDeg = (((Math.atan2(x, y) * 180) / Math.PI) + 360) % 360;
   return { fromDeg, kmh, regime: regimeOf(fromDeg, kmh) };
+}
+
+/**
+ * Name of a current by where the water comes FROM, like winds: water flowing towards the west is a levante
+ * current (it comes from the east). `towardDeg` is the direction the water moves to, as Open-Meteo gives it.
+ */
+export function currentRegime(towardDeg: number | null | undefined, ms?: number | null): Regime {
+  if (towardDeg == null || (ms != null && ms < 0.03)) return 'calma';
+  return regimeOf((towardDeg + 180) % 360);
+}
+
+/** Short tag for tables: "Lev", "Pon", "N", "S" or "". */
+export const REGIME_SHORT: Record<Regime, string> = { levante: 'Lev', poniente: 'Pon', norte: 'N', sur: 'S', calma: '' };
+
+export function currentText(towardDeg: number | null | undefined, ms?: number | null): string {
+  const r = currentRegime(towardDeg, ms);
+  if (r === 'calma') return 'Sin corriente apreciable';
+  const name = r === 'levante' ? 'de levante' : r === 'poniente' ? 'de poniente' : r === 'norte' ? 'del norte' : 'del sur';
+  return `Corriente ${name} (va hacia el ${compass(towardDeg)})`;
+}
+
+export interface DayCurrent {
+  towardDeg: number | null;
+  ms: number | null;
+  regime: Regime;
+}
+
+/** Prevailing current of a day (vector mean weighted by speed). */
+export function dayCurrent(day: DayForecast, from = 0, to = 24): DayCurrent {
+  let x = 0, y = 0, sum = 0, n = 0;
+  for (const h of day.hours) {
+    const { currentMs: v, currentDirDeg: d } = h.point;
+    if (h.hour < from || h.hour >= to || v == null || d == null) continue;
+    const r = (d * Math.PI) / 180;
+    x += v * Math.sin(r);
+    y += v * Math.cos(r);
+    sum += v;
+    n++;
+  }
+  if (!n) return { towardDeg: null, ms: null, regime: 'calma' };
+  const towardDeg = (((Math.atan2(x, y) * 180) / Math.PI) + 360) % 360;
+  const ms = sum / n;
+  return { towardDeg, ms, regime: currentRegime(towardDeg, ms) };
 }

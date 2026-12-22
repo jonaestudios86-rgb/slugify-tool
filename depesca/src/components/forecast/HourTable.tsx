@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Polygon, Polyline, Text as SvgText } from 'react-native-svg';
 import type { DayForecast } from '../../lib/forecast';
 import { compass } from '../../lib/geo';
+import { currentRegime, REGIME_SHORT } from '../../lib/regime';
 import { LEVEL_COLOR, scoreLevel } from '../../lib/score';
 import { colors, ui } from '../theme';
 import { f1 } from './format';
@@ -22,7 +23,7 @@ const ROWS: Row[] = [
   { k: 'period', label: 'Per. ola', unit: 's', h: 46 },
   { k: 'wdir', label: 'Dir. ola', h: 40 },
   { k: 'cur', label: 'Corriente', unit: 'm/s', h: 46 },
-  { k: 'cdir', label: 'Dir. Corr.', h: 40 },
+  { k: 'cdir', label: 'Dir. Corr.', h: 54 },
   { k: 'sea', label: 'Agua', h: 40 },
   { k: 's2', label: 'Viento', h: 30, section: true },
   { k: 'wind', label: 'Velocidad', unit: 'km/h', h: 46 },
@@ -36,13 +37,16 @@ const ROWS: Row[] = [
   { k: 'prob', label: 'Prob. lluvia', h: 40 },
 ];
 
-function Arrow({ deg, travel = false }: { deg: number | null; travel?: boolean }) {
+function Arrow({ deg, travel = false, tag }: { deg: number | null; travel?: boolean; tag?: string }) {
   if (deg == null) return <Text style={ui.muted}>–</Text>;
   const rot = travel ? deg : (deg + 180) % 360; // arrow shows where it is heading
   return (
-    <View style={ui.row}>
-      <Text style={{ color: colors.muted, fontSize: 13, transform: [{ rotate: `${rot}deg` }], marginRight: 3 }}>↑</Text>
-      <Text style={{ color: colors.muted, fontSize: 12 }}>{compass(deg)}</Text>
+    <View style={{ alignItems: 'center' }}>
+      <View style={ui.row}>
+        <Text style={{ color: colors.muted, fontSize: 13, transform: [{ rotate: `${rot}deg` }], marginRight: 3 }}>↑</Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{compass(deg)}</Text>
+      </View>
+      {!!tag && <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '700' }}>{tag}</Text>}
     </View>
   );
 }
@@ -74,7 +78,7 @@ export function HourTable({ day, nowKey, selectedHour, onPickHour }: { day: DayF
       case 'period': return t(f1(p.wavePeriodS, 0));
       case 'wdir': return <Arrow deg={p.waveDirDeg} />;
       case 'cur': return t(f1(p.currentMs, 2));
-      case 'cdir': return <Arrow deg={p.currentDirDeg} travel />;
+      case 'cdir': return <Arrow deg={p.currentDirDeg} travel tag={REGIME_SHORT[currentRegime(p.currentDirDeg, p.currentMs)]} />;
       case 'sea': return t(p.seaTempC == null ? '–' : `${f1(p.seaTempC)}°`);
       case 'wind': return t(f1(p.windKmh, 0));
       case 'dir': return <Arrow deg={p.windDirDeg} />;
