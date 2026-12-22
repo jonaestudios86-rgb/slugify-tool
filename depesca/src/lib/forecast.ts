@@ -188,7 +188,7 @@ export function buildForecast(cond: Conditions, spot: Spot, now = new Date()): F
         const tod = timeOfDay(h.hour, h.hour + 1, sunrise, sunset);
         per[h.hour] = speciesScore(h.score, speciesFit(sp, h.point.seaTempC ?? waterTempC, month, tod, h.waveM));
       }
-      const win = bestWindows(per, [3])[0] ?? null;
+      const win = bestWindows(per, [3])[0] ?? bestWindows(per, [2])[0] ?? bestWindows(per, [1])[0] ?? null;
       const score = win ? Math.round(mean(per.slice(win.start, win.end))) : 0;
       const wTod = win ? timeOfDay(win.start, win.end, sunrise, sunset) : 'day';
       const wWave = win ? mean(hours.filter((h) => h.hour >= win.start && h.hour < win.end).map((h) => h.waveM)) : 0;

@@ -247,4 +247,9 @@ describe('species score', () => {
     expect(only.species.filter((s) => s.favorite).map((s) => s.id)).toEqual(['lubina']);
     expect(f.days[0].species.some((s) => s.favorite)).toBe(false);
   });
+  it('still scores species late in the day when fewer than three hours remain', () => {
+    const late = buildForecast(synthetic(), spot, new Date('2026-10-09T20:30:00Z')).days[0]; // 22:30 local
+    expect(late.species.some((s) => s.score > 0)).toBe(true);
+    expect(late.species[0].start).toBe(22);
+  });
 });

@@ -103,3 +103,73 @@ export function coastOrientation(lat: number, lon: number, ways: [number, number
   }
   return best ? (Math.round(best.deg / 45) * 45) % 360 : undefined;
 }
+
+export interface NearbyPlace {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  kind: PlaceKind;
+  surface?: string;
+  distanceKm: number;
+  orientation?: number;
+}
+
+interface NearbyElement extends OverpassElement {
+  type?: string;
+  tags?: { name?: string; natural?: string; man_made?: string; surface?: string };
+  geometry?: { lat: number; lon: number }[];
+}
+
+/** Beaches, piers and breakwaters (named first) with the coast orientation worked out from nearby coastline. */
+export function parseNearby(elements: NearbyElement[], lat: number, lon: number, max = 12): NearbyPlace[] {
+  const ways = elements
+    .filter((e) => e.tags?.natural === 'coastline' && e.geometry)
+    .map((e) => (e.geometry ?? []).map((g): [number, number] => [g.lat, g.lon]));
+  const places = elements
+    .filter((e) => e.tags?.natural === 'beach' || e.tags?.man_made === 'pier' || e.tags?.man_made === 'breakwater')
+    .map((e) => {
+      const la = e.lat ?? e.center?.lat;
+      const lo = e.lon ?? e.center?.lon;
+      if (la == null || lo == null) return null;
+      const kind: PlaceKind = e.tags?.natural === 'beach' ? 'beach' : e.tags?.man_made === 'pier' ? 'pier' : 'breakwater';
+      const fallback = kind === 'beach' ? 'Playa sin nombre' : kind === 'pier' ? 'Espigón sin nombre' : 'Escollera sin nombre';
+      return {
+        id: `osm-${e.id}`, name: e.tags?.name ?? fallback, lat: la, lon: lo, kind, surface: e.tags?.surface,
+        distanceKm: distanceKm(lat, lon, la, lo), named: !!e.tags?.name,
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null)
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+
+  const named = places.filter((p) => p.named);
+  const pool = named.length >= 5 ? named : places;
+  const kept: typeof pool = [];
+  for (const p of pool) {
+    if (kept.some((k) => distanceKm(k.lat, k.lon, p.lat, p.lon) < 0.4)) continue;
+    kept.push(p);
+    if (kept.length >= max) break;
+  }
+  return kept.map(({ named: _n, ...p }) => ({ ...p, orientation: coastOrientation(p.lat, p.lon, ways) }));
+}
+
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+
+/** Fishing places within `radiusKm` from OpenStreetMap, with coast orientation. Tries mirrors in turn. */
+export async function fetchNearbyPlaces(lat: number, lon: number, radiusKm = 12): Promise<NearbyPlace[]> {
+  const r = Math.round(radiusKm * 1000);
+  const a = `(around:${r},${lat},${lon})`;
+  const q = `[out:json][timeout:30];(nwr${a}["natural"="beach"];nwr${a}["man_made"~"^(pier|breakwater)$"];);out center 120;way${a}["natural"="coastline"];out geom qt;`;
+  let last: unknown = new Error('Overpass');
+  for (const url of OVERPASS) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(q)}` });
+      if (!res.ok) throw new Error(`Overpass ${res.status}`);
+      const json = (await res.json()) as { elements: NearbyElement[] };
+      return parseNearby(json.elements, lat, lon);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
