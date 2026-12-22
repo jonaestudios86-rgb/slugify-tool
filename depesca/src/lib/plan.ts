@@ -19,6 +19,8 @@ export interface Species {
   peak: TimeOfDay[];
   /** Typical casting distance from shore, metres. */
   castM: [number, number];
+  /** Nearshore wave height range (m) the species is happiest in. */
+  waveM: [number, number];
   options: PlanOption[];
 }
 
@@ -26,7 +28,7 @@ export interface Species {
 export const SPECIES: Species[] = [
   {
     id: 'lubina', name: 'Lubina', tempMin: 11, tempMax: 23, seasonFrom: 10, seasonTo: 4,
-    peak: ['dawn', 'dusk', 'night'], castM: [20, 50],
+    peak: ['dawn', 'dusk', 'night'], castM: [20, 50], waveM: [0.3, 1.4],
     options: [
       { when: ['dawn', 'dusk', 'night'], technique: 'Corcheo (flotador deslizante)', lure: 'Paseante (stickbait)' },
       { when: ['day'], technique: 'Spinning desde costa', lure: 'Vinilo (shad/paddle tail)' },
@@ -34,27 +36,27 @@ export const SPECIES: Species[] = [
   },
   {
     id: 'dorada', name: 'Dorada', tempMin: 15, tempMax: 26, seasonFrom: 6, seasonTo: 11,
-    peak: ['dawn', 'dusk', 'night'], castM: [40, 80],
+    peak: ['dawn', 'dusk', 'night'], castM: [40, 80], waveM: [0.2, 1.0],
     options: [{ when: ['dawn', 'day', 'dusk', 'night'], technique: 'Fondo (surfcasting)', lure: 'Gamba, coquina o mejillón' }],
   },
   {
     id: 'sargo', name: 'Sargo', tempMin: 14, tempMax: 24, seasonFrom: 4, seasonTo: 11,
-    peak: ['dawn', 'day', 'dusk'], castM: [10, 30],
+    peak: ['dawn', 'day', 'dusk'], castM: [10, 30], waveM: [0, 0.8],
     options: [{ when: ['dawn', 'day', 'dusk', 'night'], technique: 'Lance con boya', lure: 'Pan, gamba o coquina' }],
   },
   {
     id: 'palometa', name: 'Palometa', tempMin: 18, tempMax: 27, seasonFrom: 6, seasonTo: 10,
-    peak: ['dawn', 'dusk'], castM: [30, 60],
+    peak: ['dawn', 'dusk'], castM: [30, 60], waveM: [0, 0.6],
     options: [{ when: ['dawn', 'day', 'dusk', 'night'], technique: 'Spinning ligero', lure: 'Cucharilla o jig' }],
   },
   {
     id: 'calamar', name: 'Calamar', tempMin: 13, tempMax: 22, seasonFrom: 10, seasonTo: 3,
-    peak: ['dusk', 'night'], castM: [15, 40],
+    peak: ['dusk', 'night'], castM: [15, 40], waveM: [0, 0.5],
     options: [{ when: ['dawn', 'day', 'dusk', 'night'], technique: 'Eging desde costa', lure: 'Jibia (egi)' }],
   },
   {
     id: 'caballa', name: 'Caballa', tempMin: 14, tempMax: 22, seasonFrom: 3, seasonTo: 6,
-    peak: ['dawn', 'dusk', 'day'], castM: [20, 50],
+    peak: ['dawn', 'dusk', 'day'], castM: [20, 50], waveM: [0, 0.8],
     options: [{ when: ['dawn', 'day', 'dusk', 'night'], technique: 'Spinning ligero o sabiki', lure: 'Plumas o cucharilla' }],
   },
 ];
@@ -142,3 +144,34 @@ export function castDistance(sp: Species, nearshoreWaveM: number): [number, numb
   const r = (n: number) => Math.max(5, Math.round((n * f) / 5) * 5);
   return [r(sp.castM[0]), r(sp.castM[1])];
 }
+
+export interface SpeciesFit extends Suitability {
+  wave: number;
+  /** 0..1 multiplier applied to the general conditions score. */
+  fit: number;
+}
+
+/** How well the hour suits one species: water temperature, season, time of day and surf. */
+export function speciesFit(sp: Species, waterTempC: number | null, month: number, tod: TimeOfDay, nearshoreWaveM: number): SpeciesFit {
+  const s = suitability(sp, waterTempC, month, tod);
+  const [lo, hi] = sp.waveM;
+  const d = nearshoreWaveM < lo ? lo - nearshoreWaveM : nearshoreWaveM > hi ? nearshoreWaveM - hi : 0;
+  const wave = Math.max(0.55, 1 - 0.45 * d);
+  const fit = 0.7 * (0.5 * s.temp + 0.25 * s.season + 0.25 * s.tod) + 0.3 * wave;
+  return { ...s, wave, fit: Math.max(0, Math.min(1, fit)) };
+}
+
+/** Species score 0-100: the general score scaled by how well conditions suit the species. */
+export const speciesScore = (base: number, f: SpeciesFit) => Math.round(base * (0.3 + 0.7 * f.fit));
+
+/** One short sentence on what helps or hurts this species. */
+export function speciesNote(sp: Species, f: SpeciesFit, waterTempC: number | null): string {
+  const t = waterTempC == null ? null : Math.round(waterTempC);
+  if (f.temp < 0.5 && t != null) return t < sp.tempMin ? `Agua fría (${t}°): prefiere ${sp.tempMin}–${sp.tempMax}°.` : `Agua caliente (${t}°): prefiere ${sp.tempMin}–${sp.tempMax}°.`;
+  if (f.season < 1) return 'Fuera de su temporada alta.';
+  if (f.wave < 0.8) return nearshoreText(sp);
+  if (f.tod < 1) return 'La hora no es su pico de actividad.';
+  return 'Condiciones favorables para la especie.';
+}
+
+const nearshoreText = (sp: Species) => (sp.waveM[1] <= 0.6 ? 'Prefiere el mar más calmado.' : 'El oleaje no es el que prefiere.');

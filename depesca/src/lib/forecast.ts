@@ -1,5 +1,5 @@
 import { keyToDate, localKey, nowHourKey, type Conditions } from './conditions';
-import { buildPlan, type PlanWindow, type TimeOfDay, type WindowInput } from './plan';
+import { buildPlan, candidateSpecies, SPECIES, speciesFit, speciesNote, speciesScore, type PlanWindow, type TimeOfDay, type WindowInput } from './plan';
 import {
   averageFactors, combine, explainScore, factorsFor, nearshore, scoreLevel,
   type Factors, type ScoreLevel,
@@ -27,6 +27,20 @@ export interface Headline {
   ref: HourDetail | null;
 }
 
+export interface SpeciesDay {
+  id: string;
+  name: string;
+  /** 0-100: best three-hour stretch of the day for this species. */
+  score: number;
+  level: ScoreLevel;
+  /** Best stretch, local hours (end exclusive). */
+  start: number | null;
+  end: number | null;
+  note: string;
+  /** Listed in the spot's own species. */
+  favorite: boolean;
+}
+
 export interface DayForecast {
   date: string;
   hours: HourDetail[];
@@ -41,6 +55,7 @@ export interface DayForecast {
   tideRangeM: number | null;
   solunar: SolunarDay;
   plan: PlanWindow[];
+  species: SpeciesDay[];
   seaMinM: number;
   seaMaxM: number;
   openSeaM: number;
@@ -164,6 +179,27 @@ export function buildForecast(cond: Conditions, spot: Spot, now = new Date()): F
     const lows = events.filter((e) => e.type === 'low').slice(0, 2);
     const tides = [...highs, ...lows].sort((a, b) => a.time.localeCompare(b.time));
 
+    const mine = new Set(candidateSpecies(spot).map((s) => s.id));
+    const pool = hours.filter((h) => h.hour >= fromHour);
+    const useHours = pool.length ? pool : hours;
+    const species = SPECIES.map((sp): SpeciesDay => {
+      const per = new Array(24).fill(NaN);
+      for (const h of useHours) {
+        const tod = timeOfDay(h.hour, h.hour + 1, sunrise, sunset);
+        per[h.hour] = speciesScore(h.score, speciesFit(sp, h.point.seaTempC ?? waterTempC, month, tod, h.waveM));
+      }
+      const win = bestWindows(per, [3])[0] ?? null;
+      const score = win ? Math.round(mean(per.slice(win.start, win.end))) : 0;
+      const wTod = win ? timeOfDay(win.start, win.end, sunrise, sunset) : 'day';
+      const wWave = win ? mean(hours.filter((h) => h.hour >= win.start && h.hour < win.end).map((h) => h.waveM)) : 0;
+      return {
+        id: sp.id, name: sp.name, score, level: scoreLevel(score),
+        start: win?.start ?? null, end: win?.end ?? null,
+        note: speciesNote(sp, speciesFit(sp, waterTempC, month, wTod, wWave), waterTempC),
+        favorite: mine.size < SPECIES.length && mine.has(sp.id),
+      };
+    }).sort((a, b) => b.score - a.score);
+
     const waves = hours.map((h) => h.waveM);
     return {
       date,
@@ -184,6 +220,7 @@ export function buildForecast(cond: Conditions, spot: Spot, now = new Date()): F
       tideRangeM: levels.length ? range : null,
       solunar,
       plan: buildPlan(windowInputs, spot, waterTempC, month),
+      species,
       seaMinM: waves.length ? Math.min(...waves) : 0,
       seaMaxM: waves.length ? Math.max(...waves) : 0,
       openSeaM: ref?.point.waveM ?? 0,

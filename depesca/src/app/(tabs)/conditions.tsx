@@ -5,7 +5,7 @@ import { ActivityIndicator, Linking, RefreshControl, ScrollView, Text, View } fr
 import { Chip } from '../../components/Btn';
 import { HourTable } from '../../components/forecast/HourTable';
 import {
-  DayPicker, Header, HistoryCard, Metrics, PlanCard, ScoreBlock, ShopsSection, SolunarCard, SpeciesCard, TideCard, WhyScore, ZoneInfo,
+  DayPicker, Header, HistoryCard, Metrics, PlanCard, ScoreBlock, ShopsSection, SolunarCard, SpeciesCard, SpeciesScoreCard, TideCard, WhyScore, ZoneInfo,
 } from '../../components/forecast/Sections';
 import { colors, ui } from '../../components/theme';
 import { fetchConditions, type Conditions } from '../../lib/conditions';
@@ -132,6 +132,7 @@ export default function Forecast() {
             <View style={{ paddingHorizontal: 12 }}>
               {hour && <WhyScore day={day} hour={hour} utcOffsetSec={forecast.utcOffsetSec} />}
               <ZoneInfo spot={spot} />
+              <SpeciesScoreCard day={day} />
               <PlanCard day={day} />
               <ShopsSection
                 shops={shops?.id === spot.id ? shops.list : null}

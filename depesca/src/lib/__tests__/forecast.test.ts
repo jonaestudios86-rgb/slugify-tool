@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchConditions, hm, keyToDate, localKey, nowHourKey, type Conditions } from '../conditions';
 import { buildForecast, bestWindows } from '../forecast';
 import { angleDiff, compass, onshoreComponent, waveExposure } from '../geo';
-import { buildPlan, castDistance, inSeason, SPECIES } from '../plan';
+import { buildPlan, castDistance, inSeason, SPECIES, speciesFit } from '../plan';
 import { parseShops } from '../places';
 import { combine, explainScore, factorsFor, scoreLevel, type Factors } from '../score';
 import { solunarDay, tideCoefficient } from '../solunar';
@@ -213,5 +213,38 @@ describe('fetchConditions fallbacks', () => {
   });
   it('fails when weather is unavailable', async () => {
     await expect(fetchConditions(36.7, -4.4, 1, async () => bad)).rejects.toThrow(/Open-Meteo 400/);
+  });
+});
+
+describe('species score', () => {
+  const f = buildForecast(synthetic(), spot, NOW);
+  it('scores every species per day, sorted, within 0-100', () => {
+    for (const d of f.days) {
+      expect(d.species).toHaveLength(SPECIES.length);
+      const sc = d.species.map((s) => s.score);
+      expect(sc).toEqual([...sc].sort((a, b) => b - a));
+      expect(Math.min(...sc)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...sc)).toBeLessThanOrEqual(100);
+    }
+  });
+  it('never beats the general conditions and penalises poor fit', () => {
+    const d = f.days[1];
+    const best = Math.max(...d.hours.map((h) => h.score));
+    expect(d.species[0].score).toBeLessThanOrEqual(best);
+    const warm = SPECIES.find((s) => s.id === 'dorada')!;
+    const good = speciesFit(warm, 20, 8, 'dusk', 0.4).fit;
+    const bad = speciesFit(warm, 9, 1, 'day', 2).fit;
+    expect(good).toBeGreaterThan(bad);
+    expect(good).toBeLessThanOrEqual(1);
+  });
+  it('ranks by water temperature: 26° favours dorada over lubina', () => {
+    const d = buildForecast(synthetic(7, { seaTempC: 26 }), spot, NOW).days[1];
+    const get = (id: string) => d.species.find((s) => s.id === id)!.score;
+    expect(get('dorada')).toBeGreaterThan(get('lubina'));
+  });
+  it('marks the spot species as favourites only when a subset is chosen', () => {
+    const only = buildForecast(synthetic(), { ...spot, species: ['Lubina'] }, NOW).days[0];
+    expect(only.species.filter((s) => s.favorite).map((s) => s.id)).toEqual(['lubina']);
+    expect(f.days[0].species.some((s) => s.favorite)).toBe(false);
   });
 });

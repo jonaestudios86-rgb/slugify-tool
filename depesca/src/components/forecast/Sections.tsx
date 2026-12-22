@@ -289,6 +289,34 @@ export function SolunarCard({ day, utcOffsetSec, nowKey }: { day: DayForecast; u
   );
 }
 
+export function SpeciesScoreCard({ day }: { day: DayForecast }) {
+  const anyFav = day.species.some((s) => s.favorite);
+  return (
+    <Accordion title="Nota por especie" defaultOpen>
+      <Text style={[ui.muted, { marginBottom: 6 }]}>
+        Cada nota combina las condiciones del día con lo que le gusta a la especie: temperatura del agua, temporada, hora y oleaje. Se muestra su mejor tramo de 3 horas.
+      </Text>
+      {day.species.map((s, i) => (
+        <View key={s.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+          <View style={[ui.row, { justifyContent: 'space-between' }]}>
+            <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700' }}>
+              {s.name}{anyFav && s.favorite ? ' ★' : ''}
+            </Text>
+            <Text style={{ color: LEVEL_COLOR[s.level], fontSize: 17, fontWeight: '800' }}>{s.score} · {LEVEL_LABEL[s.level]}</Text>
+          </View>
+          <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, marginVertical: 6, overflow: 'hidden' }}>
+            <View style={{ width: `${s.score}%`, height: 6, backgroundColor: LEVEL_COLOR[s.level] }} />
+          </View>
+          <Text style={ui.muted}>
+            {s.start != null && s.end != null ? `Mejor tramo ${pad(s.start).slice(0, 5)} - ${pad(s.end % 24).slice(0, 5)}. ` : ''}{s.note}
+          </Text>
+        </View>
+      ))}
+      {anyFav && <Text style={[ui.muted, { marginTop: 6 }]}>★ Especies que tienes anotadas en este spot.</Text>}
+    </Accordion>
+  );
+}
+
 export function SpeciesCard({ spot, day }: { spot: Spot; day: DayForecast }) {
   const list = candidateSpecies(spot);
   const [id, setId] = useState(list[0].id);
